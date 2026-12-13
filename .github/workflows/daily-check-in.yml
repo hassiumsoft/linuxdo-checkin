@@ -7,6 +7,11 @@ on:
 
   workflow_dispatch:
 
+# 推送结果文件需要 contents 写权限；删除 workflow run 需要 actions 写权限
+permissions:
+  contents: write
+  actions: write
+
 jobs:
   run_script:
     runs-on: ubuntu-22.04
@@ -28,6 +33,7 @@ jobs:
           python -m playwright install-deps chromium
 
       - name: Execute script
+        id: execute
         env:
           LINUXDO_COOKIES: ${{ secrets.LINUXDO_COOKIES }}
           PROXY: ${{ secrets.PROXY }}
@@ -43,6 +49,26 @@ jobs:
           path: debug/
           if-no-files-found: ignore
           retention-days: 7
+
+      # 无论成功失败都执行：覆盖写入根目录 last_run.md 并推回仓库
+      - name: Write last run result
+        if: always()
+        run: |
+          {
+            echo "# Daily Check-in 最近一次执行结果"
+            echo ""
+            echo "- 整体状态：${{ job.status }}"
+            echo "- 脚本结果：${{ steps.execute.conclusion }}"
+            echo "- 执行时间：$(date -u '+%Y-%m-%d %H:%M:%S') UTC"
+            echo "- 触发方式：${{ github.event_name }}"
+            echo "- Run 链接：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          } > last_run.md
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add last_run.md
+          git commit -m "chore: update last run result" || echo "No changes to commit"
+          git push
 
       - name: Delete workflow runs
         uses: Mattraks/delete-workflow-runs@v2
